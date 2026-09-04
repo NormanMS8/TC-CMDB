@@ -1,0 +1,10 @@
+# 在本機（安裝 MSSQL 的 Windows）執行所需套件
+# 安裝方式： pip install -r requirements.txt
+pandas>=2.0
+openpyxl>=3.1          # 讀取 .xlsx
+xlrd>=2.0             # 讀取舊版 .xls（若有需要）
+SQLAlchemy>=2.0
+pyodbc>=5.0           # 連接 MSSQL，需先安裝「ODBC Driver 17/18 for SQL Server」
+python-dateutil>=2.8
+chardet>=5.0          # CSV 編碼自動偵測（Big5/CP950/UTF-8）
+tabulate>=0.9         # 分析報告排版

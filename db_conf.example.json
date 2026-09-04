@@ -1,0 +1,13 @@
+{
+  "_comment": "複製此檔為 db_conf.json 後填入真實帳密。db_conf.json 已被 .gitignore 排除，不會進 git。",
+  "driver": "ODBC Driver 17 for SQL Server",
+  "server": "localhost",
+  "database": "tccmdb",
+  "username": "sa",
+  "password": "在此填入密碼",
+  "encrypt": false,
+  "trust_server_certificate": true,
+  "data_dir": "E:/TC-CMDB",
+  "staging_schema": "stg",
+  "core_schema": "cmdb"
+}

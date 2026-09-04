@@ -1,0 +1,31 @@
+# 機密設定檔（含資料庫帳密），絕對不要進 git
+db_conf.json
+*.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.python-version
+
+# 匯入/分析產生的暫存與輸出
+output/
+logs/
+*.log
+analysis_report.md
+schema_suggestion.sql
+
+# 原始資料檔（資料量大、可能含敏感資訊，不進 git）
+data/
+*.xlsx
+*.xls
+*.csv
+~$*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
