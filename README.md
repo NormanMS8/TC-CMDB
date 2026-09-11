@@ -57,11 +57,60 @@ python src/analyze_folder.py --dir "E:/TC-CMDB"
 :: 2) 把每個工作表 / CSV 各建一張表匯入 staging（自動建庫 tccmdb 與 stg schema）
 python src/import_data.py
 
-:: 3) 建立正規化核心模型 cmdb.*（CI 主表 / 別名 / 關係 / 資安事件）
+:: 3) 建立正規化核心模型 cmdb.*（CI 主表 / 別名 / 關係 / 資安事件 / 待盤點）
+::    會另輸出 docs\待盤點清單.csv（SOC 看得到、清單未收的我方資產）
 python src/build_cmdb_model.py
 
 :: 4) 在 SSMS 執行 sql/04_add_constraints.sql 建 PK/FK
 ```
+
+## 其他來源系統匯入（兩份清單 × 兩個資料庫）
+
+除了高公局配置表，另有兩份由別的系統匯出、且**日後會持續提供**的清單。為了比較
+兩個資料庫的適用性，兩份清單都**同時匯入兩個資料庫**，各以該庫的原生模型表示：
+
+| 來源檔（外部系統）                  | 內容                                   |
+|-------------------------------------|----------------------------------------|
+| `電腦資產(YYYYMMDD).xlsx`           | 神網端點盤點（191 台：筆電/桌機 + 伺服器）|
+| `ArProHostInfo_YYYYMMDD.xlsx`       | ARP/交換器探索（472 筆 IP/MAC）        |
+
+|          | ChatCMDB（類別繼承式，重）                 | TCCMDB（host-match 骨幹，輕）              |
+|----------|--------------------------------------------|-------------------------------------------|
+| 電腦資產 | 具型別 `CMDB.CI`(+`Server`子表)+`ASSET.Asset`；筆電/桌機→**Workstation** 類別、伺服器→**Server** 類別 | `cmdb.pc_asset` 來源表，以主機名/IP 對回 `cmdb.ci` |
+| ArProHostInfo | `CMDB.CI`(Configuration Item)+`Server`子表(IP)，DataSource=`ARPHOST_XLSX` | `cmdb.arp_discovery` 來源表，以 IP 對回 `cmdb.ci` |
+
+- **ChatCMDB** 把外部清單做成「一等公民」的具型別 CI 與資產；以各自 `DataSource`
+  為界，`ExternalID` 去重，可重跑，並支援 `--reset` 清掉整批重灌。
+- **TCCMDB** 沿用「骨幹 + 以 `ci_id` 掛接的來源表」風格（同 `security_incident`），
+  外部清單建成 `cmdb.pc_asset` / `cmdb.arp_discovery`，用主機名/IP 對回既有 `cmdb.ci`：
+  `matched_ci_id` 有值＝骨幹已收；為空＝潛在待盤點缺口。（`if_exists='replace'` 覆蓋重灌）
+
+### 一鍵清掉重灌（推薦，適合週期性更新的外部清單）
+
+```bat
+:: 兩份清單 × 兩個資料庫，全部清掉重灌（ChatCMDB 會先 --reset）
+python src/reload_feeds.py
+
+python src/reload_feeds.py --no-reset       :: ChatCMDB 改增量補寫（不清舊）
+python src/reload_feeds.py --skip-staging   :: 不重灌 stg.*
+```
+
+### 個別執行
+
+```bat
+:: 電腦資產 → ChatCMDB（--apply 才寫入；--reset 先清本來源；預設 dry-run）
+python src/load_pcasset_chatcmdb.py --apply [--reset]
+:: ArProHostInfo → ChatCMDB
+python src/load_arpinfo_chatcmdb.py --apply [--reset]
+:: 電腦資產 → TCCMDB（需先有 cmdb.ci；replace 覆蓋）
+python src/load_pcasset_tccmdb.py
+:: ArProHostInfo → TCCMDB
+python src/load_arpinfo.py
+```
+
+> 註：TCCMDB 來源表只「對回」既有 `cmdb.ci`，不需重建骨幹。骨幹在跑過
+> `sql/04_add_constraints.sql` 建 FK 後便無法用 `build_cmdb_model.py` 直接覆蓋
+> （`DROP TABLE` 會被 FK 擋），故 `reload_feeds.py` 預設不重建骨幹。
 
 ## 在 SSMS 拉關聯圖
 
@@ -71,10 +120,13 @@ python src/build_cmdb_model.py
 
 ## 設計重點（詳見 `docs/資料串連建議.md`）
 
-- 所有表以**標準化主機名稱**（去網域、去 `$`、轉小寫）對回中央 `cmdb.ci`。
+- 所有表以**標準化主機名稱**（去已知網域尾、去 `$`、轉小寫；純 IP 保留）對回中央 `cmdb.ci`。
 - CI 用**永久不變的代理鍵 `ci_id`**，關係只指向它 → 改名也不斷。
-- 一台機器的多種寫法收在 `cmdb.ci_alias` → 補別名即可，不動關係。
-- 資安事件對不到清單的主機**自動補建為 discovered CI** → 零孤兒。
+- 一台機器的多種寫法（短名/FQDN/AD$/IP）收在 `cmdb.ci_alias` → 補別名即可，不動關係。
+- 資安事件的**來源/目標/設備(sensor)三實體各自對回**（`source/target/device_ci_id`），
+  避免把事件誤接到偵測設備；先比名稱、再比同列 IP。
+- 對不到者自動補建：我方資產 → `DISCOVERED`（進 `docs\待盤點清單.csv`）；
+  外部/境外 IP → `EXTERNAL`（不列資產）→ 零孤兒且不汙染盤點。
 
 ---
 

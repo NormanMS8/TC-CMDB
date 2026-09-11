@@ -81,6 +81,8 @@ def table_name_for(source_file: str, sheet: str | None) -> str:
 
 
 def load_frame_to_db(engine, schema, table, df):
+    # 注意：engine 已開 fast_executemany=True，用預設 executemany（每列一組參數）即可高速批次。
+    # 不可用 method="multi"（它把多列併成單一 INSERT，參數數會超過 SQL Server 單語句 2100 上限）。
     df.to_sql(
         table,
         engine,
@@ -88,7 +90,6 @@ def load_frame_to_db(engine, schema, table, df):
         if_exists="replace",   # 重跑會覆蓋，方便反覆匯入
         index=False,
         chunksize=1000,
-        method="multi",
     )
     print(f"  -> [{schema}].[{table}]  {len(df)} 列, {len(df.columns)} 欄")
 
