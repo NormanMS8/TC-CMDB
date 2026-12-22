@@ -112,6 +112,75 @@ python src/load_arpinfo.py
 > `sql/04_add_constraints.sql` 建 FK 後便無法用 `build_cmdb_model.py` 直接覆蓋
 > （`DROP TABLE` 會被 FK 擋），故 `reload_feeds.py` 預設不重建骨幹。
 
+## 系統別／TISAC_F202_Code 分類覆蓋層
+
+`docs/系統別_YYYYMMDD-nonLock.xlsx` 是既有三來源（ArPro探索/電腦資產/配置表）比對後
+的主機疊圖，新增「系統別」（內部歸類，如「中央雲」，可能逗號多值）與
+「TISAC_F202_Code」（系統別對應到 Google 表 `TISAC_A0101`~`A0108` 分頁代碼的查表
+結果，非獨立值）二欄。屬分類覆蓋層、非新資產來源，loader 只對回既有 CI，不補建新 CI。
+
+```bat
+:: dry-run 預設，--apply 才寫入
+python src/load_syscat_tccmdb.py --apply     :: → cmdb.system_category_dict / host_system_category(_map)
+python src/load_syscat_chatcmdb.py --apply   :: → GOV.SystemCategory / GOV.CISystemCategory(Map)（新開 GOV schema）
+```
+
+- `record_status`：`ACTIVE`（正常系統別）／`PENDING`（原始值 `no`，尚待判定，之後補值）／
+  `DELETED`（原始值「不存在」，軟刪除，`deleted_at` 固定填 `2000-01-01`）。三者皆保留列供稽核。
+- 系統別→TISAC碼字典（`system_category_dict` / `GOV.SystemCategory`）**只新增不覆蓋**既有列
+  （`MERGE ... WHEN NOT MATCHED`），可重跑不會蓋掉之後手動補上的 `category_name`/`code_note`。
+- 目前 12 種系統別中 4 種（中央雲/EMM/EMS/MCNS）已有 TISAC 碼，其餘 8 種暫無（待 Google 表
+  `TISAC_A01xx` 分頁確認是尚未同步還是本不需要碼）。
+
+## TISAC 情資初判（Google 表『TISAC_交管組』備份副本）
+
+用 `cmdb.host_system_category_map`（上一節）把 Google 表 `TISAC_A0101`~`A0108` 各分頁的情資，
+依分頁代碼接回我方候選主機，初判「情資處理方式」是否須處理。詳見
+[docs/情資處理方式_草稿與缺口分析.md](docs/情資處理方式_草稿與缺口分析.md)。
+
+```bat
+:: 唯讀：抓 Google 表（公開匯出，免憑證）→ 分型比對 → 輸出本地報表，不寫回
+python src/tisac_intel.py
+:: → docs/情資處理方式_比對結果.csv
+
+:: 寫回：用服務帳戶憑證，在既有欄位(到H備註)之後新增 4 欄
+:: 情資類型／候選主機數／建議_情資處理方式／判斷依據，不動 A~H 任何既有欄位（尤其 E 欄）
+python src/tisac_intel_writeback.py             :: dry-run
+python src/tisac_intel_writeback.py --apply     :: 實際寫入
+```
+
+- 寫入需要 Google 服務帳戶金鑰（JSON，放專案根目錄，檔名 `my-project*.json`；已在
+  `.gitignore`，絕對不要進 git），並把該服務帳戶 email 加進 Google 表「共用」給**編輯者**權限。
+  見 [src/sheets_auth.py](src/sheets_auth.py)。
+- 分型規則在 `docs/intel_rules_草稿.csv`，覆蓋率會隨規則增修而提升；目前規則較少，多數會落在
+  「須人工分型」或保守的「須處理」，正常現象（缺資料時寧可標須處理，不猜答案）。
+
+## 關聯查詢網頁（輸入一個線索，彙整所有相關資訊）
+
+只用 Python 標準庫加上 `pyodbc`，不需要另外安裝套件。所有查詢都是唯讀的 SELECT。
+
+```bat
+python src/webapp/server.py --open
+```
+
+開啟 http://127.0.0.1:8765/ 後，可以輸入：
+
+| 輸入 | 例子 | 會得到什麼 |
+|------|------|-----------|
+| IP | `10.105.6.71`、`61.60.107.10` | 主機的完整資料，並自動延伸到 Public IP、F5 VIP、內網 IP、備援端 |
+| 主機名稱 / 關鍵字 | `n00emm01`、`apache`、`地磅` | 主機名稱完全相同時直接彙整；符合的主機很多時，先列候選清單讓你選 |
+| MAC | `00:50:56:9B:DE:B1`、`e81c.ba18.449a` | 用 MAC 反查 IP 和主機 |
+| 網段 | `10.104.8.0/28` | 網段內所有已知 IP 的清單 |
+| 事件單號 | `INC101786898993` | 事件單內容、事件紀錄，以及目標主機的完整資料 |
+
+結果頁包含：總覽、發現與風險（自動檢核）、網路路徑、來源對照（標出各來源的矛盾）、
+資安事件、防火牆規則、CMDB / ChatCMDB、原始紀錄，以及全文掃描（不經關聯推導，直接搜尋所有表的所有文字欄位）。
+任何 IP 或主機名稱都可以點擊，直接接著查。結果可以複製成 Markdown 摘要，或下載成 JSON。
+
+- 預設只聽本機（127.0.0.1）。要開放給內網其他電腦，請用 `--host 0.0.0.0`。
+  這時建議在 `db_conf.json` 改用**只有讀取權限**的資料庫帳號，不要用 sa。
+- 設計說明見 [docs/關聯查詢介面設計.md](docs/關聯查詢介面設計.md)。
+
 ## 在 SSMS 拉關聯圖
 
 1. 物件總管 → 資料庫 `tccmdb` → **資料庫圖表** → 右鍵「新增資料庫圖表」。

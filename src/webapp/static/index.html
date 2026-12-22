@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TC-CMDB 關聯查詢</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◈</span>
+    <div>
+      <div class="brand-name">TC-CMDB 關聯查詢</div>
+      <div class="brand-sub">tccmdb ＋ ChatCMDB 唯讀彙整</div>
+    </div>
+  </div>
+  <form id="search-form" class="search" autocomplete="off">
+    <input id="q" name="q" type="search" placeholder="輸入 IP、主機名稱、MAC、網段（CIDR）、事件單號或關鍵字" aria-label="查詢內容" required>
+    <button type="submit">查詢</button>
+  </form>
+  <div id="history" class="history" aria-label="最近查詢"></div>
+</header>
+
+<main id="app">
+  <section id="welcome" class="welcome">
+    <h1>輸入一個線索，找出所有相關資訊</h1>
+    <p>系統會自動判斷輸入類型，在配置表、電腦資產、ArPro、掃描結果、防火牆規則、SOC 事件與兩個 CMDB 之間延伸關聯，再自動檢查資料矛盾與風險。</p>
+    <div class="examples">
+      <div class="ex-group"><span class="ex-label">IP</span><button class="ex" data-q="10.105.6.71">10.105.6.71</button><button class="ex" data-q="61.60.107.10">61.60.107.10</button></div>
+      <div class="ex-group"><span class="ex-label">主機名稱</span><button class="ex" data-q="n00emm01">n00emm01</button><button class="ex" data-q="tsdss">tsdss</button></div>
+      <div class="ex-group"><span class="ex-label">MAC</span><button class="ex" data-q="00:50:56:9B:DE:B1">00:50:56:9B:DE:B1</button></div>
+      <div class="ex-group"><span class="ex-label">網段</span><button class="ex" data-q="10.104.8.0/28">10.104.8.0/28</button></div>
+      <div class="ex-group"><span class="ex-label">事件單</span><button class="ex" data-q="INC101786898993">INC101786898993</button></div>
+      <div class="ex-group"><span class="ex-label">關鍵字</span><button class="ex" data-q="apache">apache</button><button class="ex" data-q="地磅">地磅</button></div>
+    </div>
+    <ol class="how">
+      <li><b>判型</b>IP／網段／MAC／事件單號／關鍵字</li>
+      <li><b>延伸</b>Public IP → F5 VIP → 內網 IP → 主機 → MAC → 其他 IP</li>
+      <li><b>彙整</b>主機輪廓、來源對照、網路路徑、防火牆、SOC、CMDB</li>
+      <li><b>檢核</b>重複 CI、矛盾、過期、防護缺漏、未登記、對外曝險</li>
+    </ol>
+  </section>
+  <div id="status" class="status" hidden></div>
+  <div id="result" class="result" hidden>
+    <nav id="toc" class="toc" aria-label="段落"></nav>
+    <div id="content" class="content"></div>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

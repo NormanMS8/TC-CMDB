@@ -1,6 +1,9 @@
-# 機密設定檔（含資料庫帳密），絕對不要進 git
+# 機密設定檔（含資料庫帳密/API金鑰），絕對不要進 git
 db_conf.json
 *.local.json
+*service-account*.json
+my-project*.json
+gcp_*.json
 
 # Python
 __pycache__/

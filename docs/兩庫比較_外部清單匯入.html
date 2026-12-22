@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>兩庫比較 — 外部清單匯入</title>
+<style>
+  :root { --ink:#1a1a1a; --muted:#555; --line:#d0d0d0; --head:#f0f3f7;
+          --code-bg:#f6f8fa; --accent:#2a5a8c; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: "Microsoft JhengHei","PingFang TC","Noto Sans TC",
+                 "Segoe UI",system-ui,sans-serif;
+    color: var(--ink); line-height: 1.6; font-size: 14px;
+    max-width: 940px; margin: 0 auto; padding: 32px 28px; background:#fff;
+  }
+  h1 { font-size: 24px; margin: 0 0 4px; border-bottom: 3px solid var(--accent);
+       padding-bottom: 8px; }
+  h2 { font-size: 18px; margin: 28px 0 10px; color: var(--accent);
+       border-left: 4px solid var(--accent); padding-left: 10px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p, li { color: var(--ink); }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 16px;
+          font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left;
+           vertical-align: top; }
+  th { background: var(--head); font-weight: 600; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  code { font-family: "Cascadia Code",Consolas,"Courier New",monospace;
+         background: var(--code-bg); padding: 1px 5px; border-radius: 3px;
+         font-size: 12.5px; }
+  pre { background: var(--code-bg); border: 1px solid var(--line);
+        border-radius: 5px; padding: 10px 12px; overflow-x: auto;
+        font-size: 12px; line-height: 1.45; white-space: pre-wrap;
+        word-break: break-word; }
+  pre code { background: none; padding: 0; font-size: 12px; }
+  .q { font-weight: 600; margin: 16px 0 4px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cols > div { min-width: 0; }
+  .tag { display:inline-block; background:var(--accent); color:#fff;
+         font-size:11px; padding:1px 7px; border-radius:10px; margin-left:6px; }
+  ul { margin: 6px 0 12px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .foot { margin-top: 28px; padding-top: 10px; border-top: 1px solid var(--line);
+          color: var(--muted); font-size: 12px; }
+  /* 列印設定 */
+  @page { margin: 16mm 14mm; }
+  @media print {
+    body { padding: 0; max-width: none; font-size: 11.5px; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 15px; page-break-after: avoid; }
+    h3 { page-break-after: avoid; }
+    table, pre, .cols { page-break-inside: avoid; }
+    tr { page-break-inside: avoid; }
+    .cols { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>兩份外部清單 × 兩個資料庫：適用性比較</h1>
+<p class="sub">兩份由其他系統匯出、日後會持續提供的清單，已同時匯入兩個資料庫，各以該庫的原生模型表示，供評估哪一種資料庫設計較適合。重灌指令見 <code>README.md</code>（<code>reload_feeds.py</code>）。　產出日期：2026-09-11</p>
+
+<h2>來源清單</h2>
+<table>
+  <thead><tr><th>來源檔（外部系統）</th><th>內容</th><th style="text-align:right">筆數</th></tr></thead>
+  <tbody>
+    <tr><td><code>電腦資產(YYYYMMDD).xlsx</code></td><td>神網端點盤點（筆電/桌機 + 伺服器，46 欄）</td><td style="text-align:right">191</td></tr>
+    <tr><td><code>ArProHostInfo_YYYYMMDD.xlsx</code></td><td>ARP/交換器探索（IP/MAC/交換器/上線，12 欄）</td><td style="text-align:right">472</td></tr>
+  </tbody>
+</table>
+
+<h2>兩庫如何表示同一批資料</h2>
+<table>
+  <thead><tr><th style="width:12%">面向</th><th>ChatCMDB（類別繼承式 CMDB）</th><th>TCCMDB（host-match 骨幹 + 來源表）</th></tr></thead>
+  <tbody>
+    <tr><td>電腦資產</td><td><code>CMDB.CI</code> + <code>CMDB.Server</code> 子表 + <code>ASSET.Asset</code>；筆電/桌機→<b>Workstation</b> 類、伺服器→<b>Server</b> 類</td><td><code>cmdb.pc_asset</code> 單表（46 欄攤平）+ <code>matched_ci_id</code> 掛回 <code>cmdb.ci</code></td></tr>
+    <tr><td>ArProHostInfo</td><td><code>CMDB.CI</code>(Configuration Item) + <code>Server</code> 子表(IP)，MAC/交換器記於 <code>Description</code></td><td><code>cmdb.arp_discovery</code> 單表 + <code>matched_ci_id</code> 掛回 <code>cmdb.ci</code></td></tr>
+    <tr><td>資料模型</td><td>正規化、多表、具型別、繼承</td><td>扁平來源表 + 中央 <code>cmdb.ci</code> 骨幹（別名收斂多種寫法）</td></tr>
+    <tr><td>去重 / 重灌</td><td>依 <code>DataSource</code> + <code>ExternalID</code>；<code>--reset</code> 清整批</td><td><code>if_exists='replace'</code> 整表覆蓋</td></tr>
+    <tr><td>資產欄位</td><td><code>ASSET.Asset</code>（保管人/部門/序號/型號/廠牌）齊全</td><td>攤平於來源表欄位，無獨立資產維度</td></tr>
+    <tr><td>與既有資產關聯</td><td>需靠 <code>DataSource</code> 對帳（跨來源可能重複建 CI）</td><td>直接以主機名/IP 對回骨幹，標出 matched/缺口</td></tr>
+  </tbody>
+</table>
+
+<h2>匯入後實際筆數</h2>
+<table>
+  <thead><tr><th></th><th>ChatCMDB</th><th>TCCMDB</th></tr></thead>
+  <tbody>
+    <tr><td>電腦資產</td><td><code>PCASSET_XLSX</code>：191 CI（Workstation 22 + Server 169）+ 191 Asset</td><td><code>cmdb.pc_asset</code>：191（對回 161，依主機名 133 / IP 28；缺口 30）</td></tr>
+    <tr><td>ArProHostInfo</td><td><code>ARPHOST_XLSX</code>：472 CI（Configuration Item）</td><td><code>cmdb.arp_discovery</code>：472（對回 353；缺口 119，皆我方網段=待盤點）</td></tr>
+  </tbody>
+</table>
+
+<h2>欄位對照（電腦資產）</h2>
+<table>
+  <thead><tr><th>來源欄位</th><th>ChatCMDB 落點</th><th>TCCMDB 落點（<code>cmdb.pc_asset</code>）</th></tr></thead>
+  <tbody>
+    <tr><td>電腦名稱</td><td><code>CI.CIName</code> / <code>Server.Hostname</code></td><td><code>computer_name</code> / <code>match_key</code></td></tr>
+    <tr><td>IP位址</td><td><code>Server.IPAddress</code></td><td><code>ip</code></td></tr>
+    <tr><td>MAC位址</td><td><code>Asset.Notes</code>（無專欄）</td><td><code>mac</code></td></tr>
+    <tr><td>作業系統 / 版本</td><td><code>Server.OSType</code> / <code>OSVersion</code></td><td><code>os</code> / <code>os_version</code></td></tr>
+    <tr><td>CPU / 核心數</td><td><code>Server.CPUModel</code> / <code>CPUCount</code></td><td><code>cpu</code> / <code>cpu_cores</code></td></tr>
+    <tr><td>記憶體</td><td><code>Server.MemoryGB</code></td><td><code>memory</code> / <code>memory_gb</code></td></tr>
+    <tr><td>主機板/序號/廠牌</td><td><code>Asset.ModelNumber/SerialNumber/VendorID</code></td><td><code>motherboard/mb_serial/mb_vendor</code></td></tr>
+    <tr><td>保管人 / 部門</td><td><code>Asset.OwnerName</code> / <code>Department</code></td><td><code>owner</code> / <code>department</code></td></tr>
+    <tr><td>財產編號</td><td><code>Asset.AssetTag</code></td><td><code>property_no</code></td></tr>
+    <tr><td>電腦類型（筆電/桌機）</td><td>→ CIClass(Workstation/Server) + <code>AssetType</code></td><td><code>pc_type</code></td></tr>
+    <tr><td>連線狀態 / 回報時間</td><td><code>Asset.Notes</code></td><td><code>online</code> / <code>report_time</code></td></tr>
+    <tr><td>（對回既有資產）</td><td>靠 <code>CIDataSource</code> 對帳</td><td><code>matched_ci_id</code> / <code>match_by</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><b>ChatCMDB</b>：欄位依語意分散到 CI / Server / Asset 三表，查詳細需 JOIN，但每欄語意明確、型別正確、可加索引。</li>
+  <li><b>TCCMDB</b>：單表攤平，欄位全在 <code>cmdb.pc_asset</code>，查單筆不必 JOIN；但多為字串、缺獨立資產維度。</li>
+</ul>
+
+<h2>查詢便利性（同一問題，兩庫寫法對照）</h2>
+
+<p class="q">Q1. 列出所有筆電/工作站的 OS 分布</p>
+<div class="cols">
+  <div>
+    <div class="sub">ChatCMDB<span class="tag">類別維度直接篩</span></div>
+    <pre><code>SELECT s.OSType, COUNT(*) n
+FROM CMDB.CI ci
+JOIN CMDB.CIClass cl ON cl.CIClassID = ci.CIClassID
+JOIN CMDB.Server s   ON s.CIID = ci.CIID
+WHERE cl.ClassCode = 'WORKSTATION'
+GROUP BY s.OSType ORDER BY n DESC;</code></pre>
+  </div>
+  <div>
+    <div class="sub">TCCMDB<span class="tag">靠 pc_type 字串</span></div>
+    <pre><code>SELECT os, COUNT(*) n
+FROM cmdb.pc_asset
+WHERE pc_type LIKE N'%筆記%'
+   OR pc_type LIKE N'%桌上%'
+GROUP BY os ORDER BY n DESC;</code></pre>
+  </div>
+</div>
+
+<p class="q">Q2. 查某台主機的完整資料（規格 + 資產）</p>
+<div class="cols">
+  <div>
+    <div class="sub">ChatCMDB<span class="tag">需 JOIN 三表</span></div>
+    <pre><code>SELECT ci.CIName, s.IPAddress, s.OSType,
+       s.CPUCount, s.MemoryGB, a.OwnerName,
+       a.Department, a.AssetTag, v.VendorName
+FROM CMDB.CI ci
+JOIN CMDB.Server s ON s.CIID = ci.CIID
+LEFT JOIN ASSET.Asset a  ON a.AssetID = ci.AssetID
+LEFT JOIN ASSET.Vendor v ON v.VendorID = a.VendorID
+WHERE ci.CIName = 'A00N1919';</code></pre>
+  </div>
+  <div>
+    <div class="sub">TCCMDB<span class="tag">單表一行</span></div>
+    <pre><code>SELECT *
+FROM cmdb.pc_asset
+WHERE computer_name = 'A00N1919';</code></pre>
+  </div>
+</div>
+
+<p class="q">Q3. 這批外部清單有多少「不在既有資產骨幹上」（盤點缺口）</p>
+<div class="cols">
+  <div>
+    <div class="sub">ChatCMDB<span class="tag">需跨 DataSource 比對</span></div>
+    <pre><code>SELECT COUNT(*) FROM CMDB.CIDataSource cds
+JOIN CMDB.DataSource ds
+  ON ds.DataSourceID = cds.DataSourceID
+WHERE ds.SourceCode = 'PCASSET_XLSX'
+  AND NOT EXISTS (
+    SELECT 1 FROM CMDB.CIDataSource x
+    WHERE x.CIID = cds.CIID
+      AND x.DataSourceID &lt;&gt; cds.DataSourceID);</code></pre>
+  </div>
+  <div>
+    <div class="sub">TCCMDB<span class="tag">內建 matched_ci_id</span></div>
+    <pre><code>SELECT match_status, COUNT(*)
+FROM cmdb.pc_asset
+GROUP BY match_status;
+-- UNMATCHED 即骨幹未收的潛在待盤點端點</code></pre>
+  </div>
+</div>
+
+<p class="q">Q4. ARP 探索到、目前上線、且不在資產清單中的 IP</p>
+<div class="cols">
+  <div>
+    <div class="sub">TCCMDB<span class="tag">專欄可直接篩</span></div>
+    <pre><code>SELECT ip, mac, switch_name, site
+FROM cmdb.arp_discovery
+WHERE match_status = 'UNMATCHED'
+  AND LOWER(is_online) = 'true'
+ORDER BY site;</code></pre>
+  </div>
+  <div>
+    <div class="sub">ChatCMDB<span class="tag">需 LIKE 剖 Description</span></div>
+    <pre><code>SELECT ci.CIName, ci.Description
+FROM CMDB.CI ci
+JOIN CMDB.CIDataSource cds ON cds.CIID = ci.CIID
+JOIN CMDB.DataSource ds
+  ON ds.DataSourceID = cds.DataSourceID
+WHERE ds.SourceCode = 'ARPHOST_XLSX'
+  AND ci.Description LIKE '%Online=True%';</code></pre>
+  </div>
+</div>
+
+<h3>小結（查詢便利性）</h3>
+<table>
+  <thead><tr><th>查詢情境</th><th style="width:16%">較便利</th><th>原因</th></tr></thead>
+  <tbody>
+    <tr><td>依類別/型別彙總（OS、機型分布）</td><td>ChatCMDB</td><td>有 CIClass 維度，不必猜字串</td></tr>
+    <tr><td>單台完整資料</td><td>TCCMDB</td><td>單表免 JOIN；ChatCMDB 要 JOIN 三表</td></tr>
+    <tr><td>依供應商/保固/生命週期分析</td><td>ChatCMDB</td><td>Asset/Vendor 為正規維度</td></tr>
+    <tr><td>盤點缺口（是否已收錄）</td><td>TCCMDB</td><td>來源表內建 <code>matched_ci_id</code></td></tr>
+    <tr><td>探索遙測（IP/MAC/上線/交換器）</td><td>TCCMDB</td><td>專欄可直接篩；ChatCMDB 塞在 Description</td></tr>
+  </tbody>
+</table>
+
+<h2>觀察與取捨</h2>
+<ul>
+  <li><b>ChatCMDB 較適合「當成正式資產庫營運」</b>：型別、資產維度、供應商、生命週期齊全，查詢語意清楚。代價是模型重、外部清單需對映既有類別，且跨來源同一台主機可能重複建 CI，需要對帳機制。</li>
+  <li><b>TCCMDB 較適合「盤點覆蓋率分析」</b>：中央 <code>cmdb.ci</code> 以標準化主機名/IP 收斂，外部清單一律對回骨幹並顯示「已收 / 缺口」，很快看出清單未收的資產（ArProHostInfo 有 119 筆我方網段 IP 未對回、電腦資產有 30 台不在骨幹上）。代價是資產細節攤平、缺獨立資產/供應商維度。</li>
+  <li><b>兩份清單本質不同</b>：電腦資產是乾淨的具名資產（適合成為一等公民 CI）；ArProHostInfo 多為無主機名的 (IP, MAC) 探索遙測（在 ChatCMDB 只能當通用 CI，價值主要在對照與盤點缺口，這點 TCCMDB 的 <code>arp_discovery</code> 呈現得更直接）。</li>
+</ul>
+
+<h2>建議</h2>
+<ul>
+  <li>若目標是<b>建立單一權威資產庫</b> → 以 <b>ChatCMDB</b> 為主，電腦資產當一等公民 CI；ArProHostInfo 當低信心探索來源，僅用於補充/對帳。</li>
+  <li>若目標是<b>盤點缺口與資安對應分析</b> → <b>TCCMDB</b> 的骨幹 + 來源表更輕快直觀。</li>
+  <li>下一步加值：跨來源去重（同一台主機在 <code>CONFIG_XLSX</code> / <code>PCASSET_XLSX</code> 各建 CI，可用 <code>ExternalID</code>/IP 串成一台）；把兩庫「缺口清單」輸出成待盤點表。</li>
+</ul>
+
+<p class="foot">TC-CMDB　·　兩份外部清單匯入兩個資料庫之適用性比較　·　列印：瀏覽器 Ctrl+P（建議 A4、含背景圖形）</p>
+
+</body>
+</html>
