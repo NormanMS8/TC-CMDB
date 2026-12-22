@@ -4,7 +4,7 @@
     {
       "name": "tccmdb-lookup",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["src/webapp/server.py", "--port", "8765"],
+      "runtimeArgs": ["src/webapp/server.py", "--host", "0.0.0.0", "--port", "8765"],
       "port": 8765
     }
   ]
