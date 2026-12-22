@@ -25,6 +25,8 @@ data/
 *.xlsx
 *.xls
 *.csv
+# 網路架構圖、竣工圖等原始文件
+*.pdf
 ~$*
 
 # OS / IDE
