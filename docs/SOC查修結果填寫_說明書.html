@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC 查修結果自動填寫工具 — 使用說明書</title>
+<style>
+:root{--fg:#1f2328;--muted:#656d76;--line:#d0d7de;--bg:#fff;--code:#f6f8fa;--accent:#0969da}
+*{box-sizing:border-box}
+body{margin:0;background:#eef1f4;color:var(--fg);
+ font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",-apple-system,"Segoe UI",sans-serif;
+ line-height:1.75;font-size:16px}
+.wrap{max-width:900px;margin:32px auto;background:var(--bg);padding:48px 56px;
+ border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.06)}
+h1{font-size:28px;border-bottom:2px solid var(--line);padding-bottom:12px;margin-top:0}
+h2{font-size:22px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-top:38px}
+h3{font-size:18px;margin-top:28px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+blockquote{margin:16px 0;padding:8px 16px;border-left:4px solid var(--line);
+ color:var(--muted);background:#fafbfc}
+code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.88em;
+ font-family:"Cascadia Code",Consolas,"Courier New",monospace}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:16px 18px;
+ overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;font-size:13px;white-space:pre}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:14.5px}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:#f1f4f8}
+tr:nth-child(even) td{background:#fafbfc}
+ul,ol{padding-left:26px}
+li{margin:4px 0}
+hr{border:none;border-top:1px solid var(--line);margin:32px 0}
+.print-tip{color:var(--muted);font-size:13px;margin:0 auto 12px;max-width:900px;padding:0 8px}
+@media print{body{background:#fff}.wrap{box-shadow:none;border:none;margin:0;max-width:100%;padding:0}.print-tip{display:none}}
+@media(max-width:640px){.wrap{padding:24px 18px;margin:12px}}
+</style></head>
+<body>
+<p class="print-tip">提示：用瀏覽器「列印 → 另存為 PDF」即可輸出 PDF。</p>
+<div class="wrap">
+<h1 id="soc">SOC 查修結果自動填寫工具 — 使用說明書</h1>
+<blockquote>
+<p>程式：<code>fill_query_result_v1.3.py</code>（＋ <code>soc_answers.py</code>、<code>answer_category.csv</code>）
+用途：讀各期 <code>merged_incidents.csv</code>，依規則把每張 INC 的「查修結果」自動填進 SOC 彙整 xlsx。
+版本：v1.3（四類歷史回覆沿用 ＋ 目標IP分類 ＋ 登入佐證）
+更新：2026-12-22</p>
+</blockquote>
+<hr />
+<h2 id="1">1. 這工具在做什麼</h2>
+<p>每期 SOC 會給一份事件彙整 xlsx（「查修結果」欄多半空白）與一份 <code>merged_incidents.csv</code>（ArcSight 全欄位事件）。
+本工具把 csv 的事件依規則歸納成一句「查修結果」，填回 xlsx 對應的 INC 列，並<strong>沿用你過去的人工答覆</strong>，
+讓同一類事件跨期回覆一致、人工已澄清過的不必每次重判。</p>
+<ul>
+<li><strong>不覆蓋</strong>你 xlsx 原本已填的內容（既有答覆一律保留）。</li>
+<li>輸出為<strong>新檔</strong>（原檔不動）：<code>原檔名_已填查修結果.xlsx</code>。</li>
+<li>命中歷史人工答覆時填「<code>歷史回覆:&lt;原文&gt;</code>」並上<strong>琥珀底色</strong>，供你快速複核。</li>
+</ul>
+<hr />
+<h2 id="2">2. 檔案與放置</h2>
+<p>一個期別資料夾內需有這幾件（三支程式/設定一起複製到新期）：</p>
+<table>
+<thead>
+<tr>
+<th>檔案</th>
+<th>角色</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>merged_incidents.csv</code></td>
+<td>事件來源（SOC 提供）</td>
+</tr>
+<tr>
+<td><code>資安SOC…_已彙整.xlsx</code></td>
+<td>要填的輸入（SOC 提供）</td>
+</tr>
+<tr>
+<td><code>inc_override.csv</code></td>
+<td>人工自訂對照表（可選，最高優先）</td>
+</tr>
+<tr>
+<td><code>fill_query_result_v1.3.py</code></td>
+<td>主程式</td>
+</tr>
+<tr>
+<td><code>soc_answers.py</code></td>
+<td>歷史答覆解析＋知識庫（必須與主程式同目錄）</td>
+</tr>
+<tr>
+<td><code>answer_category.csv</code></td>
+<td>答覆四類分類表（可人工編修）</td>
+</tr>
+</tbody>
+</table>
+<p>歷史答覆庫（跨期共用，不用複製）：<code>E:\資安INC整理\SOC通報彙整表\</code>（放各期已填 xlsx）。</p>
+<hr />
+<h2 id="3">3. 怎麼執行</h2>
+<p>最簡單（自動抓同目錄唯一的 xlsx、自動命名輸出）：</p>
+<pre><code class="language-powershell">python fill_query_result_v1.3.py
+</code></pre>
+<p>常用參數：</p>
+<table>
+<thead>
+<tr>
+<th>參數</th>
+<th>說明</th>
+<th>預設</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i &lt;xlsx&gt;</code></td>
+<td>指定輸入 xlsx</td>
+<td>自動偵測同目錄唯一一個</td>
+</tr>
+<tr>
+<td><code>-o &lt;xlsx&gt;</code></td>
+<td>指定輸出檔</td>
+<td><code>原檔名_已填查修結果.xlsx</code></td>
+</tr>
+<tr>
+<td><code>--history &lt;資料夾&gt;</code></td>
+<td>歷史人工答覆資料夾</td>
+<td><code>E:\資安INC整理\SOC通報彙整表</code></td>
+</tr>
+<tr>
+<td><code>--category &lt;csv&gt;</code></td>
+<td>答覆分類表</td>
+<td>程式目錄 → 歷史資料夾的 <code>answer_category.csv</code></td>
+</tr>
+<tr>
+<td><code>--merged-root &lt;資料夾&gt;</code></td>
+<td>登入佐證掃各期 merged 的根</td>
+<td><code>E:\資安INC整理</code></td>
+</tr>
+<tr>
+<td><code>--no-history</code></td>
+<td>停用歷史回覆沿用（只跑自動判斷）</td>
+<td>關</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>輸出 xlsx 若正被 Excel 開著會存檔失敗，先關閉再跑。</p>
+</blockquote>
+<hr />
+<h2 id="4">4. 規則樹（完整展開）</h2>
+<p>對 xlsx 的<strong>每一列</strong>（每張 INC），由上而下第一個命中者決定「查修結果」：</p>
+<pre><code>查修結果判定
+│
+├─【0】xlsx 該列原本已有內容？
+│        是 → 保留不動（略過）
+│        否 → 往下
+│
+├─【1】inc_override.csv 有此 INC 的自訂答覆？        ……優先序：最高
+│        是 → 直接套用自訂文字
+│             （含特例「無INC csv檔」：工單夾僅 docx、SOC 未附事件 csv）
+│        否 → 往下
+│
+├─【2】歷史回覆沿用（--history；--no-history 可關）  ……優先序：次高
+│      只沿用「人工自訂／被修改過」的答覆(kind=human)，分四類：
+│      │
+│      ├─ 答覆分類（查 answer_category.csv；新答覆用關鍵字預設）
+│      │     ├─ 人為行為  → 不在此沿用（交給【3】自動判斷；見【2b】佐證）
+│      │     ├─ A 來源綁定（納入/加入黑名單、封鎖特定惡意來源IP）
+│      │     ├─ B 滲透（資安檢測、滲透測試、TDIAP）
+│      │     └─ C 目標防護（前後端分離、白名單、境外IP已擋、WAF已阻無影響…）
+│      │
+│      └─ 比對順序（命中即填「歷史回覆:&lt;原文&gt;」琥珀底）
+│            ①【來源IP＋目標IP 皆相符】的配對（A/B/C 皆可引用）
+│                  ├─ 同『事件摘要』精確相符      → 取該答覆
+│                  ├─ 摘要子字串相符（不需全同）  → 取該答覆
+│                  └─ 以上皆無                    → 取該配對最常見答覆
+│            ② 無來源配對時 → 僅【C 類】跨來源：
+│                  同『目標IP＋事件摘要』(精確或子字串) → 取該答覆
+│            ③ 仍無 → 僅【C 類】『目標IP 分類』：
+│                  取該目標主機歷史最常見的 C 類處置
+│                  （來源分散的「大量WAF事件」依此依目標主機歸類，每台 VIP 答覆一致）
+│        命中 → 填歷史回覆；未命中 → 往下
+│
+├─【3】自動判斷（build_inc_result；同一 INC 多列取代表值）  ……優先序：再次
+│      │  內部優先序：資安檢測 &gt; WAF 風險 &gt; 主機登入失敗
+│      │
+│      ├─【3a】資安檢測 IP 標記（任一筆命中 → 整張 INC 套用）
+│      │
+│      ├─【3b】WAF 風險（同 INC 多列取「風險最高」那句）
+│      │        依設備動作 action ＋ HTTP 回應碼 code：
+│      │        ├─ alerted ＋ code=200            → 攻擊可能成功      (紅)
+│      │        ├─ alerted ＋ code∈{400,403,404,405} → 後端拒絕,已阻擋 (橘)
+│      │        ├─ code 500~599                   → 後端主機不回應,已阻擋 (沙棕)
+│      │        ├─ code=301                       → WAF 重導向,已阻擋 (黃)
+│      │        ├─ blocked                        → WAF 已阻擋        (綠)
+│      │        └─ code=0 或空                    → WAF 直接丟棄,已阻擋 (藍)
+│      │
+│      └─【3c】主機登入失敗（設備產品含 Microsoft Windows 且名稱含「登入失敗」）
+│               ├─ 不同目標使用者 ≥ 2             → 詢問是否為人為登入（多帳號嘗試）
+│               ├─ 單一使用者、平均嘗試間隔 &lt; 2 秒 → 詢問帳號是否為服務所使用
+│               └─ 單一使用者、人力重試速度        → 詢問是否為使用者登入錯誤
+│               （以上三種為【2b】登入佐證對象）
+│
+└─【4】都沒命中 → 依日期收尾
+         ├─ 該 INC 日期 ≤ 本期最後事件日 且 仍「尚未收到回覆」 → 標「未找到事件資訊」(灰)
+         └─ 晚於最後事件日（資料尚未涵蓋的新事件）           → 維持「尚未收到回覆」
+</code></pre>
+<h3 id="2b">【2b】登入佐證（人為行為補充）</h3>
+<p>登入詢問類（【3c】三種）<strong>不沿用歷史答覆</strong>，但會查各期 merged 建的 <code>(來源IP, 帳號)</code> 歷史索引；
+若有同來源IP同帳號的前例，於自動詢問句後附：</p>
+<pre><code>（歷史同IP同帳號：&lt;最早日期&gt; &lt;INC&gt; 等N筆，前次回覆:&lt;前次答覆&gt;）
+</code></pre>
+<p>讓你一眼看出這組帳號過去是否已被判定（如「使用者忘記密碼」），不必再開新 INC 重查。</p>
+<hr />
+<h2 id="5-answer_categorycsv">5. 四類分類表 answer_category.csv</h2>
+<table>
+<thead>
+<tr>
+<th>欄位</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>category</code></td>
+<td>四類之一：<code>人為行為</code> / <code>A來源綁定</code> / <code>B滲透</code> / <code>C目標防護</code>（<strong>可人工改這格調整分類</strong>）</td>
+</tr>
+<tr>
+<td><code>answer</code></td>
+<td>答覆原文（比對鍵）</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>歷史出現次數（參考）</td>
+</tr>
+<tr>
+<td><code>rule</code></td>
+<td>當初歸類依據（參考）</td>
+</tr>
+<tr>
+<td><code>sample_inc/src/tgt/summary</code></td>
+<td>範例（供你審）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>要改某句答覆的歸類：直接改 <code>category</code> 欄存檔即可，下次執行就生效。</li>
+<li>表中沒有的新答覆：程式用關鍵字自動預設（滲透字樣→B；黑名單/惡意來源IP→A；
+  忘記密碼/登入測試/權限/維運等→人為行為；其餘→C）。</li>
+</ul>
+<h3 id="_1">四類沿用規則一覽</h3>
+<table>
+<thead>
+<tr>
+<th>類別</th>
+<th>代表語意</th>
+<th>沿用方式</th>
+<th>為何這樣設</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>人為行為</td>
+<td>忘記密碼、登入測試、權限授予、正常操作</td>
+<td><strong>不沿用</strong>，走自動詢問＋歷史佐證</td>
+<td>是人的行為，需逐案確認，不該機械套舊答</td>
+</tr>
+<tr>
+<td>A 來源綁定</td>
+<td>納入黑名單、封鎖特定惡意來源IP</td>
+<td>須來源IP＋目標IP 皆相符</td>
+<td>答覆綁在「那個來源IP」上，換來源就不成立</td>
+</tr>
+<tr>
+<td>B 滲透</td>
+<td>資安檢測、滲透測試、TDIAP</td>
+<td>須來源IP＋目標IP 皆相符</td>
+<td>檢測來源固定，須雙IP一致才引用</td>
+</tr>
+<tr>
+<td>C 目標防護</td>
+<td>前後端分離、白名單、境外IP已擋、WAF已阻無影響</td>
+<td>可跨來源，依目標主機沿用</td>
+<td>是「那台主機的架構/防護事實」，與攻擊者是誰無關</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6">6. 底色對照</h2>
+<table>
+<thead>
+<tr>
+<th>底色</th>
+<th>意義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>琥珀 <code>FFF2CC</code></td>
+<td>沿用歷史人工答覆（<code>歷史回覆:</code>）— <strong>請複核</strong></td>
+</tr>
+<tr>
+<td>薊紫 <code>D8BFD8</code></td>
+<td>資安檢測作業類</td>
+</tr>
+<tr>
+<td>紅 <code>FF6B6B</code></td>
+<td>攻擊可能成功 — <strong>需關注</strong></td>
+</tr>
+<tr>
+<td>橘 <code>FFB347</code></td>
+<td>後端拒絕,已阻擋</td>
+</tr>
+<tr>
+<td>沙棕 <code>F4A460</code></td>
+<td>後端主機不回應,已阻擋（5xx）</td>
+</tr>
+<tr>
+<td>黃 <code>FFE066</code></td>
+<td>WAF 重導向,已阻擋</td>
+</tr>
+<tr>
+<td>綠 <code>90EE90</code></td>
+<td>WAF 已阻擋</td>
+</tr>
+<tr>
+<td>藍 <code>ADD8E6</code></td>
+<td>WAF 直接丟棄,已阻擋</td>
+</tr>
+<tr>
+<td>灰</td>
+<td>未找到事件資訊</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="7">7. 執行後要看什麼</h2>
+<p>主控台結尾會印：</p>
+<pre><code>[歷史知識庫] …人工答覆 N 列（人為行為不沿用 M 列）；分類表 載入 K 筆；配對鍵 …、C類主機 …
+[登入佐證]   (來源IP,帳號) 歷史鍵 …；本期登入INC …
+  填入        ：X 筆（沿用歷史回覆 Y 筆、登入附歷史佐證 Z 筆）
+  標記未找到事件資訊：… 筆
+  保留待填（新事件）：… 筆
+  略過（已有內容）  ：… 筆
+</code></pre>
+<p><strong>複核重點</strong>：
+1. 琥珀列（歷史回覆）— 確認沿用正確，必要時直接改寫。
+2. 紅色列（攻擊可能成功）— 若經查其實無影響（如前後端分離），改寫後該答覆會成為日後 C 類沿用來源。
+3. 登入佐證括號 — 判斷是否沿用前次人工結論。</p>
+<hr />
+<h2 id="8">8. 常見問題</h2>
+<ul>
+<li>
+<p><strong>為什麼有些「大量WAF事件」還是『WAF已阻擋』而非歷史回覆？</strong>
+  那些目標主機歷史上沒有任何人工 C 類標準可套（規則樹【2】②③皆無），只能走自動【3b】。
+  一旦你為該主機填過一次人工 C 類答覆，之後同主機就會沿用。</p>
+</li>
+<li>
+<p><strong>改了 <code>answer_category.csv</code> 的分類會怎樣？</strong>
+  只影響「沿用方式」（能否跨來源），不改答覆文字本身；下次執行生效。</p>
+</li>
+<li>
+<p><strong>資料庫那邊呢？</strong>
+  答覆已入庫：<code>cmdb.soc_answer</code> / <code>ITSM.SecurityAnswer</code>，並回填 <code>cmdb.soc_ticket.fix_result</code>
+  （見 <code>src/load_soc_answers.py</code> 與規劃文件第八節）。此 fill 工具只處理 xlsx 填寫，不寫庫。</p>
+</li>
+</ul>
+</div></body></html>
