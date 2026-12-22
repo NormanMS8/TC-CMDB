@@ -178,7 +178,15 @@ python src/webapp/server.py --open
 任何 IP 或主機名稱都可以點擊，直接接著查。結果可以複製成 Markdown 摘要，或下載成 JSON。
 
 - 預設只聽本機（127.0.0.1）。要開放給內網其他電腦，請用 `--host 0.0.0.0`。
-  這時建議在 `db_conf.json` 改用**只有讀取權限**的資料庫帳號，不要用 sa。
+- 網頁用 `db_conf.json` 的 `readonly_username` / `readonly_password` 連線，目前是 SQL 帳號
+  `tccmdb_reader`，只有 tccmdb、ChatCMDB 的 `db_datareader` 權限。匯入程式仍用 `username` / `password`。
+  沒設唯讀帳號時，網頁會退回主帳號，並在啟動時顯示警告。`/api/health` 會回報目前使用的帳號。
+  如果要重建這個帳號（請把 `<密碼>` 換成新密碼，並同步更新 `db_conf.json`）：
+  ```sql
+  CREATE LOGIN [tccmdb_reader] WITH PASSWORD = '<密碼>', DEFAULT_DATABASE = [tccmdb], CHECK_POLICY = ON;
+  USE [tccmdb];   CREATE USER [tccmdb_reader] FOR LOGIN [tccmdb_reader]; ALTER ROLE db_datareader ADD MEMBER [tccmdb_reader];
+  USE [ChatCMDB]; CREATE USER [tccmdb_reader] FOR LOGIN [tccmdb_reader]; ALTER ROLE db_datareader ADD MEMBER [tccmdb_reader];
+  ```
 - 設計說明見 [docs/關聯查詢介面設計.md](docs/關聯查詢介面設計.md)。
 
 ## 在 SSMS 拉關聯圖

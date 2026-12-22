@@ -62,9 +62,10 @@ class Handler(BaseHTTPRequestHandler):
                 db = engine.Db()
                 try:
                     ok = {k: v is not None for k, v in db.conns.items()}
+                    user = db.q("select suser_sname() u")[0]["u"]
                 finally:
                     db.close()
-                return self._json(200, {"ok": True, "databases": ok})
+                return self._json(200, {"ok": True, "databases": ok, "login": user})
             return self._static(url.path)
         except ValueError as e:
             return self._json(400, {"error": str(e)})
@@ -89,6 +90,12 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--open", action="store_true", help="啟動後開啟瀏覽器")
     args = ap.parse_args()
+    conf = engine.readonly_conf()
+    if conf["_readonly"]:
+        print(f"資料庫帳號：{conf['username']}（唯讀）")
+    else:
+        print("警告：db_conf.json 沒有設定 readonly_username / readonly_password，"
+              f"網頁會用主帳號 {conf['username']} 連線。", file=sys.stderr)
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '') else args.host}:{args.port}/"
     print(f"TC-CMDB 關聯查詢已啟動：{url}  （Ctrl+C 結束）")

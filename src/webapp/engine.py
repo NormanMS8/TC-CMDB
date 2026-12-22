@@ -129,11 +129,27 @@ def ip_match(text, ip: str) -> bool:
     return ip in ips_in(text)
 
 
+def readonly_conf() -> dict:
+    """查詢網頁一律用唯讀帳號（db_conf.json 的 readonly_username / readonly_password）。
+
+    匯入程式需要寫入權限，仍用 username / password；網頁不應拿到那組帳號。
+    沒設定唯讀帳號時退回主帳號，並在啟動時提出警告。
+    """
+    conf = dict(load_conf())
+    if conf.get("readonly_username") and conf.get("readonly_password"):
+        conf["username"] = conf["readonly_username"]
+        conf["password"] = conf["readonly_password"]
+        conf["_readonly"] = True
+    else:
+        conf["_readonly"] = False
+    return conf
+
+
 class Db:
     """每個請求一組連線（tccmdb + ChatCMDB），用完即關。"""
 
     def __init__(self):
-        conf = load_conf()
+        conf = readonly_conf()
         self.conns = {}
         for name in (TCCMDB, CHATCMDB):
             try:
