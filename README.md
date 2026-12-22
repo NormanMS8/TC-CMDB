@@ -180,7 +180,8 @@ python src/webapp/server.py --open
 - 預設只聽本機（127.0.0.1）。要開放給內網其他電腦，請用 `--host 0.0.0.0`。
 - 網頁用 `db_conf.json` 的 `readonly_username` / `readonly_password` 連線，目前是 SQL 帳號
   `tccmdb_reader`，只有 tccmdb、ChatCMDB 的 `db_datareader` 權限。匯入程式仍用 `username` / `password`。
-  沒設唯讀帳號時，網頁會退回主帳號，並在啟動時顯示警告。`/api/health` 會回報目前使用的帳號。
+  沒設唯讀帳號時，網頁會退回主帳號，並在啟動時顯示警告。`/api/health` 只回 `{"ok": true/false}`，不透露帳號或資料庫資訊。
+- 用 IP 或電腦名稱以外的 DNS 別名連線時，要加 `--allowed-host <名稱>`，否則會回 403（這是防 DNS rebinding 的檢查）。
   如果要重建這個帳號（請把 `<密碼>` 換成新密碼，並同步更新 `db_conf.json`）：
   ```sql
   CREATE LOGIN [tccmdb_reader] WITH PASSWORD = '<密碼>', DEFAULT_DATABASE = [tccmdb], CHECK_POLICY = ON;

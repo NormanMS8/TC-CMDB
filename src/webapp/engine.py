@@ -44,10 +44,30 @@ PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "null", "nan", "hostname", "
 
 MAX_IPS = 16
 MAX_HOSTS = 12
+MAX_QUERY_LEN = 200
+QUERY_TIMEOUT = 30
+MIN_KEYWORD_LEN = 2
 
 
 def q_ident(name: str) -> str:
     return "[" + name.replace("]", "]]") + "]"
+
+
+def contains(value) -> str:
+    """LIKE '%值%' 的參數：跳脫 SQL Server 的萬用字元，讓使用者輸入的 % _ [ 只當一般字元。"""
+    s = str(value).replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
+    return f"%{s}%"
+
+
+def validate_query(q, *, field="查詢內容", max_len=MAX_QUERY_LEN) -> str:
+    s = (q or "").strip()
+    if not s:
+        raise ValueError(f"請輸入{field}")
+    if len(s) > max_len:
+        raise ValueError(f"{field}太長（上限 {max_len} 字）")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in s):
+        raise ValueError(f"{field}含有控制字元")
+    return s
 
 
 def norm_mac(s) -> str | None:
@@ -154,6 +174,7 @@ class Db:
         for name in (TCCMDB, CHATCMDB):
             try:
                 cn = pyodbc.connect(_odbc_str(conf, name), timeout=10, autocommit=True)
+                cn.timeout = QUERY_TIMEOUT  # 單一查詢逾時（秒），避免慢查詢拖住伺服器
                 self.conns[name] = cn
             except pyodbc.Error as e:  # ChatCMDB 不存在時仍可運作
                 self.conns[name] = None
@@ -364,24 +385,24 @@ def query_source(db: Db, spec: dict, ent: Entity | None = None, kw: str | None =
     if kw is not None:
         for c in dict.fromkeys(spec.get("kw_cols") or []):
             conds.append(f"{q_ident(c)} LIKE ?")
-            params.append(f"%{kw}%")
+            params.append(contains(kw))
     else:
         for ip in sorted(ent.ips):
             for c in dict.fromkeys(ip_cols + text_cols):
                 conds.append(f"{q_ident(c)} LIKE ?")
-                params.append(f"%{ip}%")
+                params.append(contains(ip))
         for h in sorted(ent.hosts):
             for c in host_cols:
                 conds.append(f"LOWER(LTRIM(RTRIM({q_ident(c)}))) = ?")
                 params.append(h)
             for c in text_cols:
                 conds.append(f"{q_ident(c)} LIKE ?")
-                params.append(f"%{h}%")
+                params.append(contains(h))
         for m in sorted(ent.macs):
             hexs = m.replace(":", "")
             for c in mac_cols:
                 conds.append(f"UPPER(REPLACE(REPLACE(REPLACE({q_ident(c)},':',''),'-',''),'.','')) LIKE ?")
-                params.append(f"%{hexs}%")
+                params.append(contains(hexs))
     if not conds:
         return []
     order = "_row_num" if spec["table"].startswith("stg.") else "1"
@@ -744,9 +765,9 @@ def soc_section(db: Db, ent: Entity, ci_ids: list[int]) -> dict:
     if ci_ids:
         s, p = _in_clause("target_ci_id", ci_ids); conds.append(s); params += p
     for ip in ips:
-        conds += ["target_ips like ?", "attacker_ips like ?"]; params += [f"%{ip}%", f"%{ip}%"]
+        conds += ["target_ips like ?", "attacker_ips like ?"]; params += [contains(ip), contains(ip)]
     for h in hosts:
-        conds.append("lower(target_hosts) like ?"); params.append(f"%{h}%")
+        conds.append("lower(target_hosts) like ?"); params.append(contains(h))
     if conds:
         rows = db.q("select top 1000 * from cmdb.soc_ticket where " + " OR ".join(conds) + " order by last_time desc", params)
         for r in rows:
@@ -765,7 +786,7 @@ def soc_section(db: Db, ent: Entity, ci_ids: list[int]) -> dict:
         conds, params = [], []
         for term in ips + hosts:
             for c in SOC_REPORT_MATCH_COLS:
-                conds.append(f"{q_ident(c)} LIKE ?"); params.append(f"%{term}%")
+                conds.append(f"{q_ident(c)} LIKE ?"); params.append(contains(term))
         if not conds:
             break
         try:
@@ -1079,7 +1100,7 @@ def subnet_view(db: Db, cidr: str) -> dict:
         if not ip_cols:
             continue
         conds = " OR ".join(f"{q_ident(c)} LIKE ?" for c in ip_cols)
-        rows = db.q(f"SELECT TOP 2000 * FROM {spec['table']} WHERE {conds}", [f"%{prefix}%"] * len(ip_cols), db=spec["db"])
+        rows = db.q(f"SELECT TOP 2000 * FROM {spec['table']} WHERE {conds}", [contains(prefix)] * len(ip_cols), db=spec["db"])
         for r in rows:
             for c in ip_cols:
                 for ip in ips_in(r.get(c)):
@@ -1120,10 +1141,12 @@ def classify(q: str) -> str:
 
 def search(q: str, pick_host: str | None = None) -> dict:
     t0 = time.time()
-    q = (q or "").strip()
-    if not q:
-        raise ValueError("請輸入查詢內容")
+    q = validate_query(q)
+    if pick_host is not None:
+        pick_host = validate_query(pick_host, field="主機名稱", max_len=100)
     kind = classify(q)
+    if kind == "keyword" and len(q) < MIN_KEYWORD_LEN:
+        raise ValueError(f"關鍵字至少要 {MIN_KEYWORD_LEN} 個字")
     db = Db()
     try:
         res = {"query": q, "kind": kind}
@@ -1219,7 +1242,7 @@ def _text_tables(db: Db, dbname: str):
 def deep_scan(q: str, limit_per_table: int = 30) -> dict:
     """掃兩個資料庫所有表的所有文字欄位（每表一次查詢）。"""
     t0 = time.time()
-    q = (q or "").strip()
+    q = validate_query(q)
     if len(q) < 3:
         raise ValueError("全文掃描至少要 3 個字")
     is_ip = classify(q) == "ip"
@@ -1235,7 +1258,7 @@ def deep_scan(q: str, limit_per_table: int = 30) -> dict:
                     where = " OR ".join(f"{q_ident(c)} LIKE ?" for c in chunk)
                     try:
                         rows = db.q(f"SELECT TOP {limit_per_table * 3} * FROM {q_ident(sch)}.{q_ident(tbl)} WHERE {where}",
-                                    [f"%{q}%"] * len(chunk), db=dbname)
+                                    [contains(q)] * len(chunk), db=dbname)
                     except pyodbc.Error:
                         continue
                     kept, hit_cols = [], Counter()
